@@ -4,6 +4,7 @@ export type DiscountType = 'Amount' | 'Percentage';
 export type BillingFrequency = 'Monthly' | 'Quarterly' | 'Semester' | 'Yearly';
 export type UnitType = 'Unit' | 'GB';
 export type ThemeMode = 'light' | 'dark';
+export type CalculationMethod = 'net-first' | 'gross-minus-discount';
 
 export interface ProductItem {
   id: string;
@@ -33,6 +34,7 @@ export interface InvoiceCalculatorState {
   targetCurrency: string;
   exchangeRate: string;
   terminateAllDate: string;
+  calculationMethod: CalculationMethod;
   items: ProductItem[];
 }
 
@@ -73,6 +75,7 @@ export interface CalculatedProductItem {
   status: ProductStatus;
   terminateDate: string;
   effectiveEndDate?: DateObject;
+  calculationMethod: CalculationMethod;
   type: ProductType;
   unit: UnitType;
   price: number;

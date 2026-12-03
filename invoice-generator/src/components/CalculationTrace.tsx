@@ -1451,23 +1451,44 @@ export function CalculationTrace({
                       description={
                         isRemainderAbsorbed
                           ? 'Menyerap sisa Total after basic SO agar akumulasi seluruh invoice tepat sama dengan SO.'
-                          : selectedPeriodRow.isUnitPriceProrated === false
-                            ? `Net price per unit dikalikan Qty (${selectedItem.quantity}) dan faktor bulan periode f (${formatNumberWithNineDecimals(proRataFactor)}), lalu dibulatkan.`
-                            : 'Net price per unit dikalikan Qty, lalu dibulatkan ke bilangan bulat.'
+                          : state.calculationMethod === 'gross-minus-discount'
+                            ? 'Rumus 2: Selling price × Qty dibulatkan, dikurangi Basic discount × Qty yang dibulatkan.'
+                            : selectedPeriodRow.isUnitPriceProrated === false
+                              ? `Net price per unit dikalikan Qty (${selectedItem.quantity}) dan faktor bulan periode f (${formatNumberWithNineDecimals(proRataFactor)}), lalu dibulatkan.`
+                              : 'Net price per unit dikalikan Qty, lalu dibulatkan ke bilangan bulat.'
                       }
                       formulaRule={
                         isRemainderAbsorbed
                           ? 'SO total after basic − Akumulasi invoice sebelumnya'
-                          : selectedPeriodRow.isUnitPriceProrated === false
-                            ? 'Round(Net price per unit × Qty × f)'
-                            : 'Round(Net price per unit × Qty)'
+                          : state.calculationMethod === 'gross-minus-discount'
+                            ? selectedPeriodRow.isUnitPriceProrated === false
+                              ? 'Round(Price × Qty × f) − Round(Basic disc × Qty × f)'
+                              : 'Round(Price × Qty) − Round(Basic disc × Qty)'
+                            : selectedPeriodRow.isUnitPriceProrated === false
+                              ? 'Round(Net price per unit × Qty × f)'
+                              : 'Round(Net price per unit × Qty)'
                       }
                       calculationLines={
                         isRemainderAbsorbed
                           ? [
                               `${formatDisplayNumber(selectedItem.totalAfterBasicDiscount)} − ${formatDisplayNumber(previousTotalAfterBasicSum)} = ${formatDisplayNumber(selectedPeriodRow.totalAfterBasicDiscount)}`
                             ]
-                          : selectedPeriodRow.isUnitPriceProrated === false
+                          : state.calculationMethod === 'gross-minus-discount'
+                            ? (() => {
+                                const factor = selectedPeriodRow.isUnitPriceProrated === false ? proRataFactor : 1;
+                                const grossBase =
+                                  Number(selectedPeriodRow.isUnitPriceProrated === false ? selectedItem.price : selectedPeriodRow.unitPrice || 0);
+                                const discountBase =
+                                  Number(selectedPeriodRow.isUnitPriceProrated === false ? selectedItem.basicDiscountPerUnit : selectedPeriodRow.basicDiscountPerUnit || 0);
+                                const grossRounded = Math.round(grossBase * selectedItem.quantity * factor);
+                                const discountRounded = Math.round(discountBase * selectedItem.quantity * factor);
+                                return [
+                                  `Round(${grossBase} × ${selectedItem.quantity}${factor !== 1 ? ` × ${formatNumberWithNineDecimals(factor)}` : ''}) = ${formatDisplayNumber(grossRounded)}`,
+                                  `Round(${discountBase} × ${selectedItem.quantity}${factor !== 1 ? ` × ${formatNumberWithNineDecimals(factor)}` : ''}) = ${formatDisplayNumber(discountRounded)}`,
+                                  `${formatDisplayNumber(grossRounded)} − ${formatDisplayNumber(discountRounded)} = ${formatDisplayNumber(selectedPeriodRow.totalAfterBasicDiscount)}`
+                                ];
+                              })()
+                            : selectedPeriodRow.isUnitPriceProrated === false
                             ? [
                                 `${formatDisplayNumber(selectedPeriodRow.netPricePerUnit || 0)} × ${selectedItem.quantity} × ${formatNumberWithNineDecimals(proRataFactor)} = ${(Number(selectedPeriodRow.netPricePerUnit || 0) * selectedItem.quantity * proRataFactor).toFixed(2)}`,
                                 `Round(${(Number(selectedPeriodRow.netPricePerUnit || 0) * selectedItem.quantity * proRataFactor).toFixed(2)}) = ${formatDisplayNumber(selectedPeriodRow.totalAfterBasicDiscount)}`

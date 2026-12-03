@@ -1,5 +1,6 @@
 import type {
   InvoiceCalculatorState,
+  CalculationMethod,
   ProductItem,
   ProductStatus,
   DateObject,
@@ -38,11 +39,8 @@ export function roundToInteger(value: number): number {
 }
 
 export function roundToTwoDecimals(value: number): number {
-  let roundedValue = Number(`${Math.round(Number(`${value}e9`))}e-9`);
-  for (let decimals = 8; decimals >= 2; decimals--) {
-    roundedValue = Number(`${Math.round(Number(`${roundedValue}e${decimals}`))}e-${decimals}`);
-  }
-  return roundedValue;
+  if (!Number.isFinite(value) || value === 0) return 0;
+  return Number(`${Math.round(Number(`${value.toFixed(10)}e2`))}e-2`);
 }
 
 export function roundToNineDecimals(value: number): number {
@@ -385,9 +383,10 @@ export function calculateBasicDiscountPerUnit(
 
 export function calculateNetPricePerUnit(
   pricePerUnit: number,
-  basicDiscountPerUnit: number
+  basicDiscountPerUnit: number,
+  unit: UnitType = 'Unit'
 ): number {
-  return roundToInteger(pricePerUnit - basicDiscountPerUnit);
+  return roundByUnitType(pricePerUnit - basicDiscountPerUnit, unit);
 }
 
 export function calculateTotalBasicDiscount(
@@ -403,9 +402,17 @@ export function calculateTotalAfterBasicDiscount(
   pricePerUnit: number,
   basicDiscountPerUnit: number,
   quantity: number,
-  duration: number
+  duration: number,
+  calculationMethod: CalculationMethod = 'net-first',
+  unit: UnitType = 'Unit'
 ): number {
-  const netPricePerUnit = calculateNetPricePerUnit(pricePerUnit, basicDiscountPerUnit);
+  if (calculationMethod === 'gross-minus-discount') {
+    return (
+      roundToInteger(pricePerUnit * quantity * duration) -
+      roundToInteger(basicDiscountPerUnit * quantity * duration)
+    );
+  }
+  const netPricePerUnit = calculateNetPricePerUnit(pricePerUnit, basicDiscountPerUnit, unit);
   return roundToInteger(netPricePerUnit * quantity * duration);
 }
 
@@ -440,7 +447,8 @@ export function calculateSingleProductMetrics(
   rawItem: ProductItem,
   itemIndex: number,
   contractEndDate: DateObject,
-  recurringDurationMonths: number
+  recurringDurationMonths: number,
+  calculationMethod: CalculationMethod = 'net-first'
 ): CalculatedProductItem {
   const status: ProductStatus = rawItem.status || 'Production';
   const hasPrice = rawItem.price !== '';
@@ -459,6 +467,7 @@ export function calculateSingleProductMetrics(
     status,
     terminateDate: rawItem.terminateDate || '',
     effectiveEndDate,
+    calculationMethod,
     type: rawItem.type,
     unit,
     price: 0,
@@ -490,9 +499,16 @@ export function calculateSingleProductMetrics(
   const quantity = Number(rawItem.quantity) || 0;
   const duration = calculateProductContractDuration(rawItem, recurringDurationMonths);
   const basicDiscountPerUnit = calculateBasicDiscountPerUnit(price, basicDiscountType, basicDiscountValue, unit);
-  const netPricePerUnit = calculateNetPricePerUnit(price, basicDiscountPerUnit);
+  const netPricePerUnit = calculateNetPricePerUnit(price, basicDiscountPerUnit, unit);
   const totalBasicDiscount = calculateTotalBasicDiscount(basicDiscountPerUnit, quantity, duration, unit);
-  const totalAfterBasicDiscount = calculateTotalAfterBasicDiscount(price, basicDiscountPerUnit, quantity, duration);
+  const totalAfterBasicDiscount = calculateTotalAfterBasicDiscount(
+    price,
+    basicDiscountPerUnit,
+    quantity,
+    duration,
+    calculationMethod,
+    unit
+  );
   const additionalDiscountAmount = calculateAdditionalDiscountAmount(
     totalAfterBasicDiscount,
     additionalDiscountType,
@@ -611,7 +627,9 @@ export function calculateOneTimeOrDailyRatePeriodRow(
     item.price,
     item.basicDiscountPerUnit,
     item.quantity,
-    activeDrDays
+    activeDrDays,
+    item.calculationMethod,
+    item.unit
   );
   const additionalDiscountAmount =
     item.additionalDiscountType === 'Percentage'
@@ -653,22 +671,25 @@ export function calculateRecurringPeriodRow(
   cumulativeBasicDiscount: number,
   cumulativeTotalAfterBasic: number,
   cumulativeAdditionalDiscount: number,
-  cumulativeGrandTotal: number
+  cumulativeGrandTotal: number,
+  prorataBasis = 30
 ): CalculatedProductPeriodRow {
   if (!item.duration || activeDays <= 0) return createEmptyPeriodRow();
 
+  const exactProRataRatio = activeDays / prorataBasis;
+
   const unitPrice = shouldProrateUnitPrice
-    ? roundByUnitType(item.price * periodProRataFactor, item.unit)
+    ? roundByUnitType(item.price * exactProRataRatio, item.unit)
     : item.price;
 
   const basicDiscountPerUnit = shouldProrateUnitPrice
     ? item.basicDiscountType === 'Percentage'
       ? roundByUnitType((unitPrice * item.basicDiscountValue) / 100, item.unit)
-      : roundByUnitType(item.basicDiscountPerUnit * periodProRataFactor, item.unit)
+      : roundByUnitType(item.basicDiscountPerUnit * exactProRataRatio, item.unit)
     : item.basicDiscountPerUnit;
 
   const netPricePerUnit = shouldProrateUnitPrice
-    ? roundToInteger(unitPrice - basicDiscountPerUnit)
+    ? roundByUnitType(unitPrice - basicDiscountPerUnit, item.unit)
     : item.netPricePerUnit;
 
   if (shouldAbsorbFullContractRemainder) {
@@ -685,7 +706,7 @@ export function calculateRecurringPeriodRow(
 
     if (shouldProrateUnitPrice && item.quantity > 0) {
       const rawNetPricePerUnit = remainingTotalAfterBasic / item.quantity;
-      remainderNetPricePerUnit = roundToInteger(rawNetPricePerUnit);
+      remainderNetPricePerUnit = roundByUnitType(rawNetPricePerUnit, item.unit);
 
       if (item.basicDiscountType === 'Percentage' && item.basicDiscountValue < 100) {
         remainderUnitPrice = roundByUnitType(
@@ -734,8 +755,14 @@ export function calculateRecurringPeriodRow(
     : roundByUnitType(basicDiscountPerUnit * item.quantity * periodProRataFactor, item.unit);
 
   const totalAfterBasicDiscount = shouldProrateUnitPrice
-    ? roundToInteger(netPricePerUnit * item.quantity)
-    : roundToInteger(netPricePerUnit * item.quantity * periodProRataFactor);
+    ? item.calculationMethod === 'gross-minus-discount'
+      ? roundToInteger(unitPrice * item.quantity) -
+        roundToInteger(basicDiscountPerUnit * item.quantity)
+      : roundToInteger(netPricePerUnit * item.quantity)
+    : item.calculationMethod === 'gross-minus-discount'
+      ? roundToInteger(item.price * item.quantity * periodProRataFactor) -
+        roundToInteger(item.basicDiscountPerUnit * item.quantity * periodProRataFactor)
+      : roundToInteger(netPricePerUnit * item.quantity * periodProRataFactor);
 
   const additionalDiscountAmount = roundToInteger(
     (item.additionalDiscountAmount * periodProRataFactor) / item.duration
@@ -825,7 +852,8 @@ export function allocateProductToBillingPeriods(
         cumulativeBasicDiscount,
         cumulativeTotalAfterBasic,
         cumulativeAdditionalDiscount,
-        cumulativeGrandTotal
+        cumulativeGrandTotal,
+        prorataBasis
       );
 
       cumulativeTotalAfterBasic += recurringRow.totalAfterBasicDiscount;
@@ -1322,7 +1350,8 @@ export function calculateInvoiceSchedule(state: InvoiceCalculatorState): Calcula
       rawItem,
       itemIndex,
       endDate,
-      recurringDurationMonths
+      recurringDurationMonths,
+      state.calculationMethod
     )
   );
   const activeCalculatedItems = allCalculatedItems.filter(item => item.isUsed);

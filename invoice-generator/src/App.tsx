@@ -17,6 +17,7 @@ import type {
   ProductItem,
   ProductStatus,
   InvoiceCalculatorState,
+  CalculationMethod,
   ProductType,
   DiscountType,
   BillingFrequency,
@@ -183,6 +184,7 @@ export default function App() {
     targetCurrency: "",
     exchangeRate: "1",
     terminateAllDate: "2026-12-31",
+    calculationMethod: "net-first",
     items: INITIAL_PRODUCT_ITEMS,
   });
 
@@ -464,6 +466,41 @@ export default function App() {
                 }
               />
             </FormInput>
+          </div>
+
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <span className="text-sm font-medium text-gray-600 dark:text-slate-300">
+              Calculation Method
+            </span>
+            <div className="inline-flex rounded-lg border border-gray-200 dark:border-slate-700 overflow-hidden text-sm">
+              {(
+                [
+                  ["net-first", "Rumus 1 · round((Price − Disc) × Qty)"],
+                  [
+                    "gross-minus-discount",
+                    "Rumus 2 · round(Price × Qty) − round(Disc × Qty)",
+                  ],
+                ] as [CalculationMethod, string][]
+              ).map(([method, label]) => (
+                <button
+                  key={method}
+                  type="button"
+                  onClick={() =>
+                    setState((previous) => ({
+                      ...previous,
+                      calculationMethod: method,
+                    }))
+                  }
+                  className={`px-4 py-2 cursor-pointer transition-colors ${
+                    state.calculationMethod === method
+                      ? "bg-gray-900 dark:bg-indigo-600 text-white"
+                      : "bg-white dark:bg-slate-900 text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="mt-8 bg-gray-50 dark:bg-slate-800/70 border border-gray-100 dark:border-slate-800 rounded-xl px-4 py-3 inline-flex items-center text-sm text-gray-600 dark:text-slate-300 font-medium">
