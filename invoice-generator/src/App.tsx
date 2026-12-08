@@ -27,6 +27,7 @@ import type {
 } from "./types";
 import {
   calculateInvoiceSchedule,
+  formatDateToDisplay,
   formatDisplayNumber,
   formatNumberWithTwoDecimals,
   formatNumberWithNineDecimals,
@@ -185,6 +186,8 @@ export default function App() {
     exchangeRate: "1",
     terminateAllDate: "2026-12-31",
     calculationMethod: "net-first",
+    isBackdate: false,
+    acknowledgeDate: "2026-11-23",
     items: INITIAL_PRODUCT_ITEMS,
   });
 
@@ -475,10 +478,10 @@ export default function App() {
             <div className="inline-flex rounded-lg border border-gray-200 dark:border-slate-700 overflow-hidden text-sm">
               {(
                 [
-                  ["net-first", "Rumus 1 · round((Price − Disc) × Qty)"],
+                  ["net-first", "Rumus Lama · round((Price − Disc) × Qty)"],
                   [
                     "gross-minus-discount",
-                    "Rumus 2 · round(Price × Qty) − round(Disc × Qty)",
+                    "Rumus Baru · round(Price × Qty) − round(Disc × Qty)",
                   ],
                 ] as [CalculationMethod, string][]
               ).map(([method, label]) => (
@@ -501,6 +504,75 @@ export default function App() {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 items-end rounded-xl border border-gray-200 dark:border-slate-800 bg-gray-50/70 dark:bg-slate-950/50 p-4">
+            <label className="flex items-center gap-2.5 cursor-pointer select-none py-2">
+              <input
+                type="checkbox"
+                checked={state.isBackdate}
+                onChange={(event) =>
+                  setState((previous) => ({
+                    ...previous,
+                    isBackdate: event.target.checked,
+                  }))
+                }
+                className="h-4 w-4 rounded border-gray-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+              />
+              <span className="text-sm font-medium text-gray-800 dark:text-slate-200">
+                Is Backdate?
+              </span>
+            </label>
+
+            {state.isBackdate && (
+              <FormInput label="Acknowledge Date">
+                <DateInput
+                  className={inputClass}
+                  value={state.acknowledgeDate}
+                  onChange={(event) =>
+                    updateGlobalParameter("acknowledgeDate", event.target.value)
+                  }
+                />
+              </FormInput>
+            )}
+
+            <FormInput label="Last Billing Date" note="Read-only = End Subscription">
+              <input
+                type="text"
+                readOnly
+                value={state.endDate}
+                className={`${inputClass} bg-gray-100 dark:bg-slate-800/70 text-gray-500 dark:text-slate-400 cursor-not-allowed font-mono`}
+              />
+            </FormInput>
+
+            <FormInput label="Next Invoice (Terbit #1)" note="Read-only dari jadwal">
+              <input
+                type="text"
+                readOnly
+                value={
+                  calculation.backdateTrace?.steps[0]?.nextInvoiceDate
+                    ? formatDateToDisplay(calculation.backdateTrace.steps[0].nextInvoiceDate)
+                    : "-"
+                }
+                className={`${inputClass} bg-gray-100 dark:bg-slate-800/70 text-gray-500 dark:text-slate-400 cursor-not-allowed font-mono`}
+              />
+            </FormInput>
+
+            <FormInput
+              label="Remaining Inv / Days"
+              note={
+                calculation.backdateTrace?.isBackdateApplied
+                  ? `Gulung ${calculation.backdateTrace.rolledUpPeriodCount} periode ke INV 1`
+                  : "Tanpa gulung"
+              }
+            >
+              <input
+                type="text"
+                readOnly
+                value={`${calculation.backdateTrace?.steps[0]?.remainingInvoices ?? 0} inv · ${calculation.backdateTrace?.steps[0]?.remainingDays ?? 0} hari`}
+                className={`${inputClass} bg-gray-100 dark:bg-slate-800/70 text-gray-500 dark:text-slate-400 cursor-not-allowed font-mono`}
+              />
+            </FormInput>
           </div>
 
           <div className="mt-8 bg-gray-50 dark:bg-slate-800/70 border border-gray-100 dark:border-slate-800 rounded-xl px-4 py-3 inline-flex items-center text-sm text-gray-600 dark:text-slate-300 font-medium">

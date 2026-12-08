@@ -30,6 +30,7 @@ interface CalculationTraceProps {
 
 type TraceTabId =
   | 'timeline'
+  | 'backdate'
   | 'invoice-breakdown'
   | 'invoice-step'
   | 'so-base'
@@ -47,6 +48,7 @@ type SummaryMetricKey =
 
 const TRACE_TABS: { id: TraceTabId; label: string }[] = [
   { id: 'timeline', label: 'Simulasi Timeline & Terminate' },
+  { id: 'backdate', label: 'Backdate & Gulung' },
   { id: 'invoice-breakdown', label: 'Breakdown per Invoice' },
   { id: 'invoice-step', label: 'Trace per Invoice' },
   { id: 'so-base', label: 'Dasar SO' },
@@ -1254,10 +1256,17 @@ export function CalculationTrace({
 
             {selectedItem && selectedPeriodRow && selectedColumn && (() => {
               const isRemainderAbsorbed = Boolean(selectedPeriodRow.isFullContractRemainderAbsorbed);
-              const isBackwardUnitProrated =
-                isRemainderAbsorbed &&
-                selectedPeriodRow.isUnitPriceProrated !== false &&
-                selectedItem.quantity > 0;
+              const remainderUnitDivisor =
+                selectedPeriodRow.isUnitPriceProrated === false
+                  ? selectedItem.quantity * proRataFactor
+                  : selectedItem.quantity;
+              const isBackwardUnitProrated = isRemainderAbsorbed && remainderUnitDivisor > 0;
+              const divisorRuleLabel =
+                selectedPeriodRow.isUnitPriceProrated === false ? '(Qty × f)' : 'Qty';
+              const divisorValueLabel =
+                selectedPeriodRow.isUnitPriceProrated === false
+                  ? `(${selectedItem.quantity} × ${formatNumberWithNineDecimals(proRataFactor)})`
+                  : `${selectedItem.quantity}`;
 
               const previousRows = selectedItem.periodRows.slice(0, selectedInvoiceIndex);
               const previousBasicDiscountSum = roundToNineDecimals(
@@ -1273,8 +1282,8 @@ export function CalculationTrace({
                 previousRows.reduce((sum, row) => sum + row.grandTotal, 0)
               );
               const rawNetPerUnitFromRemainder =
-                selectedItem.quantity > 0
-                  ? selectedPeriodRow.totalAfterBasicDiscount / selectedItem.quantity
+                remainderUnitDivisor > 0
+                  ? selectedPeriodRow.totalAfterBasicDiscount / remainderUnitDivisor
                   : 0;
 
               return (
@@ -1338,8 +1347,8 @@ export function CalculationTrace({
                       formulaRule={
                         isBackwardUnitProrated
                           ? selectedItem.basicDiscountType === 'Percentage'
-                            ? '(Sisa Total after basic ÷ Qty) ÷ (1 − Basic Disc %)'
-                            : '(Sisa Total after basic + Sisa Total basic disc) ÷ Qty'
+                            ? `(Sisa Total after basic ÷ ${divisorRuleLabel}) ÷ (1 − Basic Disc %)`
+                            : `(Sisa Total after basic + Sisa Total basic disc) ÷ ${divisorRuleLabel}`
                           : selectedPeriodRow.isUnitPriceProrated === false
                             ? 'Tetap = Price SO'
                             : 'Price × f'
@@ -1347,8 +1356,8 @@ export function CalculationTrace({
                       calculationLines={[
                         isBackwardUnitProrated
                           ? selectedItem.basicDiscountType === 'Percentage'
-                            ? `(${formatDisplayNumber(selectedPeriodRow.totalAfterBasicDiscount)} ÷ ${selectedItem.quantity}) ÷ (1 − ${selectedItem.basicDiscountValue}%) = ${formatDisplayNumber(selectedPeriodRow.unitPrice || 0)}`
-                            : `(${formatDisplayNumber(selectedPeriodRow.totalAfterBasicDiscount)} + ${formatDisplayNumber(selectedPeriodRow.totalBasicDiscount)}) ÷ ${selectedItem.quantity} = ${formatDisplayNumber(selectedPeriodRow.unitPrice || 0)}`
+                            ? `(${formatDisplayNumber(selectedPeriodRow.totalAfterBasicDiscount)} ÷ ${divisorValueLabel}) ÷ (1 − ${selectedItem.basicDiscountValue}%) = ${formatDisplayNumber(selectedPeriodRow.unitPrice || 0)}`
+                            : `(${formatDisplayNumber(selectedPeriodRow.totalAfterBasicDiscount)} + ${formatDisplayNumber(selectedPeriodRow.totalBasicDiscount)}) ÷ ${divisorValueLabel} = ${formatDisplayNumber(selectedPeriodRow.unitPrice || 0)}`
                           : selectedPeriodRow.isUnitPriceProrated === false
                             ? `${formatDisplayNumber(selectedItem.price)} = ${formatDisplayNumber(selectedPeriodRow.unitPrice || 0)}`
                             : `${formatDisplayNumber(selectedItem.price)} × ${formatNumberWithNineDecimals(proRataFactor)} = ${formatDisplayNumber(selectedPeriodRow.unitPrice || 0)}`
@@ -1360,7 +1369,7 @@ export function CalculationTrace({
                       title="Basic discount per unit"
                       description={
                         isBackwardUnitProrated
-                          ? 'Hitung mundur dari selisih Price per unit dan Net price per unit (atau sisa Total basic disc ÷ Qty).'
+                          ? `Hitung mundur dari selisih Price per unit dan Net price per unit (atau sisa Total basic disc ÷ ${divisorRuleLabel}).`
                           : selectedPeriodRow.isUnitPriceProrated === false
                             ? 'Frekuensi selain Monthly (tanpa Terminate di tengah periode): diskon dasar satuan tetap sama dengan SO.'
                             : `Diskon dasar per unit (${
@@ -1373,7 +1382,7 @@ export function CalculationTrace({
                         isBackwardUnitProrated
                           ? selectedItem.basicDiscountType === 'Percentage'
                             ? 'Price per unit − Net price per unit'
-                            : 'Sisa Total basic discount ÷ Qty'
+                            : `Sisa Total basic discount ÷ ${divisorRuleLabel}`
                           : selectedPeriodRow.isUnitPriceProrated === false
                             ? 'Tetap = Basic discount / unit SO'
                             : selectedItem.basicDiscountType === 'Percentage'
@@ -1384,7 +1393,7 @@ export function CalculationTrace({
                         isBackwardUnitProrated
                           ? selectedItem.basicDiscountType === 'Percentage'
                             ? `${formatDisplayNumber(selectedPeriodRow.unitPrice || 0)} − ${formatDisplayNumber(selectedPeriodRow.netPricePerUnit || 0)} = ${formatDisplayNumber(selectedPeriodRow.basicDiscountPerUnit || 0)}`
-                            : `${formatDisplayNumber(selectedPeriodRow.totalBasicDiscount)} ÷ ${selectedItem.quantity} = ${formatDisplayNumber(selectedPeriodRow.basicDiscountPerUnit || 0)}`
+                            : `${formatDisplayNumber(selectedPeriodRow.totalBasicDiscount)} ÷ ${divisorValueLabel} = ${formatDisplayNumber(selectedPeriodRow.basicDiscountPerUnit || 0)}`
                           : selectedPeriodRow.isUnitPriceProrated === false
                             ? `${formatDisplayNumber(selectedItem.basicDiscountPerUnit)} = ${formatDisplayNumber(selectedPeriodRow.basicDiscountPerUnit || 0)}`
                             : selectedItem.basicDiscountType === 'Percentage'
@@ -1398,17 +1407,17 @@ export function CalculationTrace({
                       title="Net price per unit"
                       description={
                         isBackwardUnitProrated
-                          ? 'Hitung mundur: sisa Total after basic dibagi Qty.'
+                          ? `Hitung mundur: sisa Total after basic dibagi ${divisorRuleLabel}.`
                           : 'Harga satuan dikurangi diskon dasar satuan.'
                       }
                       formulaRule={
                         isBackwardUnitProrated
-                          ? 'Sisa Total after basic ÷ Qty'
+                          ? `Sisa Total after basic ÷ ${divisorRuleLabel}`
                           : 'Price per unit − Basic discount per unit'
                       }
                       calculationLines={[
                         isBackwardUnitProrated
-                          ? `${formatDisplayNumber(selectedPeriodRow.totalAfterBasicDiscount)} ÷ ${selectedItem.quantity} = ${rawNetPerUnitFromRemainder.toFixed(6)} → ${formatDisplayNumber(selectedPeriodRow.netPricePerUnit || 0)}`
+                          ? `${formatDisplayNumber(selectedPeriodRow.totalAfterBasicDiscount)} ÷ ${divisorValueLabel} = ${rawNetPerUnitFromRemainder.toFixed(6)} → ${formatDisplayNumber(selectedPeriodRow.netPricePerUnit || 0)}`
                           : `${formatDisplayNumber(selectedPeriodRow.unitPrice || 0)} − ${formatDisplayNumber(selectedPeriodRow.basicDiscountPerUnit || 0)} = ${formatDisplayNumber(selectedPeriodRow.netPricePerUnit || 0)}`
                       ]}
                       resultValue={formatDisplayNumber(selectedPeriodRow.netPricePerUnit || 0)}
@@ -1418,7 +1427,7 @@ export function CalculationTrace({
                       title="Total basic discount"
                       description={
                         isBackwardUnitProrated
-                          ? `Diskon dasar per unit (hasil hitung mundur) dikalikan Qty (${selectedItem.quantity}).`
+                          ? `Diskon dasar per unit (hasil hitung mundur) dikalikan ${divisorRuleLabel}.`
                           : isRemainderAbsorbed
                             ? 'Menyerap sisa Total basic discount SO setelah dikurangi akumulasi invoice sebelumnya.'
                             : selectedPeriodRow.isUnitPriceProrated === false
@@ -1427,7 +1436,7 @@ export function CalculationTrace({
                       }
                       formulaRule={
                         isBackwardUnitProrated
-                          ? 'Basic discount per unit × Qty'
+                          ? `Basic discount per unit × ${divisorRuleLabel}`
                           : isRemainderAbsorbed
                             ? 'SO total basic disc − Akumulasi invoice sebelumnya'
                             : selectedPeriodRow.isUnitPriceProrated === false
@@ -1436,7 +1445,7 @@ export function CalculationTrace({
                       }
                       calculationLines={[
                         isBackwardUnitProrated
-                          ? `${formatDisplayNumber(selectedPeriodRow.basicDiscountPerUnit || 0)} × ${selectedItem.quantity} = ${formatDisplayNumber(selectedPeriodRow.totalBasicDiscount)}`
+                          ? `${formatDisplayNumber(selectedPeriodRow.basicDiscountPerUnit || 0)} × ${divisorValueLabel} = ${formatDisplayNumber(selectedPeriodRow.totalBasicDiscount)}`
                           : isRemainderAbsorbed
                             ? `${formatDisplayNumber(selectedItem.totalBasicDiscount)} − ${formatDisplayNumber(previousBasicDiscountSum)} = ${formatDisplayNumber(selectedPeriodRow.totalBasicDiscount)}`
                             : selectedPeriodRow.isUnitPriceProrated === false
@@ -1452,7 +1461,7 @@ export function CalculationTrace({
                         isRemainderAbsorbed
                           ? 'Menyerap sisa Total after basic SO agar akumulasi seluruh invoice tepat sama dengan SO.'
                           : state.calculationMethod === 'gross-minus-discount'
-                            ? 'Rumus 2: Selling price × Qty dibulatkan, dikurangi Basic discount × Qty yang dibulatkan.'
+                            ? 'Rumus Baru: Selling price × Qty dibulatkan, dikurangi Basic discount × Qty yang dibulatkan.'
                             : selectedPeriodRow.isUnitPriceProrated === false
                               ? `Net price per unit dikalikan Qty (${selectedItem.quantity}) dan faktor bulan periode f (${formatNumberWithNineDecimals(proRataFactor)}), lalu dibulatkan.`
                               : 'Net price per unit dikalikan Qty, lalu dibulatkan ke bilangan bulat.'
@@ -1889,6 +1898,254 @@ export function CalculationTrace({
             </div>
           </div>
         )}
+
+        {activeTab === 'backdate' && (() => {
+          const trace = calculation.backdateTrace;
+          if (!trace) return null;
+          const acknowledgeSerial = trace.acknowledgeDate
+            ? convertDateToSerialDays(trace.acknowledgeDate)
+            : null;
+
+          return (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-4">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Status Backdate</div>
+                  <div className="mt-1 text-base font-semibold text-slate-900 dark:text-slate-100">
+                    {trace.isBackdateApplied
+                      ? `Aktif (Gulung ${trace.rolledUpPeriodCount} periode)`
+                      : trace.isBackdateEnabled
+                        ? 'Aktif (Tanpa penggabungan)'
+                        : 'Tidak Aktif'}
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-mono">
+                    {trace.acknowledgeDate
+                      ? `Acknowledge: ${formatDateToDisplay(trace.acknowledgeDate)}`
+                      : 'Centang Is Backdate? di Global Parameters'}
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-4">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Last Billing Date</div>
+                  <div className="mt-1 text-base font-semibold font-mono text-slate-900 dark:text-slate-100">
+                    {formatDateToDisplay(trace.lastBillingDate)}
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    Read-only = End Subscription
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-4">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Periode Awal vs Hasil Gulung</div>
+                  <div className="mt-1 text-base font-semibold font-mono text-slate-900 dark:text-slate-100">
+                    {trace.basePeriods.length} → {calculation.billingPeriods.length} invoice
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    {trace.isBackdateApplied
+                      ? `${trace.rolledUpPeriodCount} periode awal digabung ke INV 1`
+                      : 'Jadwal dipakai apa adanya'}
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-4">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Next Invoice (Setelah Acknowledge)</div>
+                  <div className="mt-1 text-base font-semibold font-mono text-indigo-700 dark:text-indigo-300">
+                    {trace.steps[0]?.nextInvoiceDate
+                      ? formatDateToDisplay(trace.steps[0].nextInvoiceDate)
+                      : '-'}
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-mono">
+                    Sisa: {trace.steps[0]?.remainingInvoices ?? 0} inv · {trace.steps[0]?.remainingDays ?? 0} hari
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Perubahan Nilai Field per Event (Acknowledge → Submit Invoice)
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    Simulasi perubahan Last Invoice, Next Invoice, Remaining Invoices, dan Remaining Days di setiap langkah submit.
+                  </p>
+                </div>
+
+                <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-md">
+                  <table className="w-full text-xs text-left whitespace-nowrap">
+                    <thead className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                      <tr>
+                        <th className={tableHeaderClass}>Event</th>
+                        <th className={tableHeaderClass}>Last Billing Date</th>
+                        <th className={tableHeaderClass}>Last Invoice (Terbit)</th>
+                        <th className={tableHeaderClass}>Next Invoice (Terbit)</th>
+                        <th className={`${tableHeaderClass} text-right`}>Sisa Inv</th>
+                        <th className={`${tableHeaderClass} text-right`}>Sisa Hari</th>
+                        <th className={tableHeaderClass}>Invoice</th>
+                        <th className={`${tableHeaderClass} text-right`}>Grand Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono text-slate-800 dark:text-slate-200">
+                      {trace.steps.map((step, index) => (
+                        <tr
+                          key={step.event}
+                          className={index === 0 ? 'bg-indigo-50/50 dark:bg-indigo-950/20' : ''}
+                        >
+                          <td className={`${tableCellClass} font-sans font-semibold text-slate-900 dark:text-slate-100`}>
+                            {step.event}
+                          </td>
+                          <td className={tableCellClass}>{formatDateToDisplay(step.lastBillingDate)}</td>
+                          <td className={tableCellClass}>
+                            {step.lastInvoiceDate ? formatDateToDisplay(step.lastInvoiceDate) : 'kosong'}
+                          </td>
+                          <td className={tableCellClass}>
+                            {step.nextInvoiceDate ? formatDateToDisplay(step.nextInvoiceDate) : 'kosong'}
+                          </td>
+                          <td className={`${tableCellClass} text-right`}>{step.remainingInvoices}</td>
+                          <td className={`${tableCellClass} text-right`}>{step.remainingDays}</td>
+                          <td className={`${tableCellClass} font-sans`}>{step.invoiceLabel || '-'}</td>
+                          <td className={`${tableCellClass} text-right font-semibold`}>
+                            {step.invoiceGrandTotal !== undefined
+                              ? formatDisplayNumber(step.invoiceGrandTotal)
+                              : '-'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Jadwal Dasar Sebelum Gulung ({trace.basePeriods.length} periode)
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Periode dengan tanggal terbit ≤ Acknowledge Date digabung ke Invoice 1 bersama periode pertama yang tanggal terbitnya &gt; Acknowledge Date.
+                    </p>
+                  </div>
+                  <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-md">
+                    <table className="w-full text-xs text-left whitespace-nowrap">
+                      <thead className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                        <tr>
+                          <th className={tableHeaderClass}>#</th>
+                          <th className={tableHeaderClass}>Periode</th>
+                          <th className={tableHeaderClass}>Tgl Terbit</th>
+                          <th className={tableHeaderClass}>Keputusan</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono text-slate-800 dark:text-slate-200">
+                        {trace.basePeriods.map((period, idx) => {
+                          const isIssueBeforeOrOnAck =
+                            acknowledgeSerial !== null &&
+                            period.issueDate &&
+                            convertDateToSerialDays(period.issueDate) <= acknowledgeSerial;
+                          const isRolledIntoInv1 =
+                            trace.isBackdateApplied && idx < trace.rolledUpPeriodCount;
+
+                          return (
+                            <tr
+                              key={idx}
+                              className={isRolledIntoInv1 ? 'bg-indigo-50/40 dark:bg-indigo-950/20' : ''}
+                            >
+                              <td className={tableCellClass}>P{idx + 1}</td>
+                              <td className={tableCellClass}>
+                                {formatDateToDisplay(period.startDate)} - {formatDateToDisplay(period.endDate)}
+                              </td>
+                              <td className={tableCellClass}>
+                                {period.issueDate ? formatDateToDisplay(period.issueDate) : '-'}
+                              </td>
+                              <td className={`${tableCellClass} font-sans`}>
+                                {isRolledIntoInv1 ? (
+                                  <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">
+                                    {isIssueBeforeOrOnAck ? '≤ Ack · Digulung ke INV 1' : '> Ack · Penutup INV 1'}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-500 dark:text-slate-400">Normal</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Jadwal Invoice Efektif ({calculation.billingPeriods.length} invoice)
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Jadwal akhir yang ditagihkan setelah proses backdate &amp; gulung.
+                    </p>
+                  </div>
+                  <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-md">
+                    <table className="w-full text-xs text-left whitespace-nowrap">
+                      <thead className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                        <tr>
+                          <th className={tableHeaderClass}>Invoice</th>
+                          <th className={tableHeaderClass}>Periode</th>
+                          <th className={tableHeaderClass}>Tgl Terbit</th>
+                          <th className={`${tableHeaderClass} text-right`}>Hari (30/360)</th>
+                          <th className={`${tableHeaderClass} text-right`}>Grand Total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono text-slate-800 dark:text-slate-200">
+                        {calculation.billingPeriods.map((period, idx) => (
+                          <tr key={idx}>
+                            <td className={`${tableCellClass} font-sans font-semibold`}>
+                              INV {idx + 1}
+                              {period.mergedPeriodCount && period.mergedPeriodCount > 1 ? (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">
+                                  Gulung {period.mergedPeriodCount}
+                                </span>
+                              ) : null}
+                            </td>
+                            <td className={tableCellClass}>
+                              {formatDateToDisplay(period.startDate)} - {formatDateToDisplay(period.endDate)}
+                            </td>
+                            <td className={tableCellClass}>
+                              {period.issueDate ? formatDateToDisplay(period.issueDate) : '-'}
+                            </td>
+                            <td className={`${tableCellClass} text-right`}>{period.days}</td>
+                            <td className={`${tableCellClass} text-right font-semibold`}>
+                              {formatDisplayNumber(invoiceColumns[idx]?.grandTotal || 0)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="rounded-md bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3.5 text-xs space-y-1 text-slate-700 dark:text-slate-300">
+                    <div className="font-semibold text-slate-900 dark:text-slate-100">
+                      Ringkasan Alur (Flow 1–10)
+                    </div>
+                    <div>1. SO dibuat dengan Last Billing Date = {formatDateToDisplay(trace.lastBillingDate)}.</div>
+                    <div>
+                      2. Cek Backdate: Start ({formatDateToDisplay(parseDateString(state.startDate))}) &lt; Acknowledge (
+                      {trace.acknowledgeDate ? formatDateToDisplay(trace.acknowledgeDate) : '-'}) →{' '}
+                      <span className="font-semibold">{trace.isBackdateApplied ? 'YA (Digulung)' : 'TIDAK'}</span>.
+                    </div>
+                    <div>
+                      3. Awal: Last Invoice = kosong, Next Invoice ={' '}
+                      {trace.steps[0]?.nextInvoiceDate
+                        ? formatDateToDisplay(trace.steps[0].nextInvoiceDate)
+                        : '-'}
+                      .
+                    </div>
+                    <div>
+                      4. Setiap Submit memindahkan Next Invoice ke Last Invoice hingga seluruh periode selesai (Sisa inv = 0).
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </main>
     </div>
   );

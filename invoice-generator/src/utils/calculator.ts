@@ -5,6 +5,8 @@ import type {
   ProductStatus,
   DateObject,
   InvoicePeriod,
+  BackdateStepLog,
+  BackdateTraceResult,
   CalculatedProductItem,
   CalculatedProductPeriodRow,
   InvoiceFinancialSummary,
@@ -300,6 +302,140 @@ export function generateBillingPeriods(
   }
 
   return { billingPeriods, periodWarning };
+}
+
+export function calculatePeriodIssueDate(
+  periodEndDate: DateObject,
+  targetCycleDay: number
+): DateObject {
+  const daysInCurrentMonth = getDaysInMonth(periodEndDate.year, periodEndDate.month);
+  const clampedCurrentDay = Math.min(targetCycleDay, daysInCurrentMonth);
+
+  if (periodEndDate.day < clampedCurrentDay) {
+    return createNormalizedDate(periodEndDate.year, periodEndDate.month, clampedCurrentDay);
+  }
+
+  const nextMonthAnchor = createNormalizedDate(periodEndDate.year, periodEndDate.month + 1, 1);
+  const daysInNextMonth = getDaysInMonth(nextMonthAnchor.year, nextMonthAnchor.month);
+  return createNormalizedDate(
+    nextMonthAnchor.year,
+    nextMonthAnchor.month,
+    Math.min(targetCycleDay, daysInNextMonth)
+  );
+}
+
+export function applyBackdateRollupToPeriods(
+  basePeriods: InvoicePeriod[],
+  contractStartDate: DateObject,
+  cycleDay: number,
+  isBackdate: boolean,
+  acknowledgeDateString: string,
+  prorataBasis = 30
+): {
+  effectivePeriods: InvoicePeriod[];
+  basePeriodsWithIssueDate: InvoicePeriod[];
+  isBackdateApplied: boolean;
+  acknowledgeDate?: DateObject;
+  rolledUpPeriodCount: number;
+} {
+  const issueTargetDay = cycleDay || contractStartDate.day;
+  const basePeriodsWithIssueDate = basePeriods.map(period => ({
+    ...period,
+    issueDate: calculatePeriodIssueDate(period.endDate, issueTargetDay)
+  }));
+
+  const trimmedAcknowledge = (acknowledgeDateString || '').trim();
+  const acknowledgeDate = isBackdate && trimmedAcknowledge ? parseDateString(trimmedAcknowledge) : undefined;
+  const isBackdateStartValid =
+    Boolean(acknowledgeDate) &&
+    convertDateToSerialDays(contractStartDate) < convertDateToSerialDays(acknowledgeDate!);
+
+  if (!isBackdate || !isBackdateStartValid || basePeriodsWithIssueDate.length === 0) {
+    return {
+      effectivePeriods: basePeriodsWithIssueDate,
+      basePeriodsWithIssueDate,
+      isBackdateApplied: false,
+      acknowledgeDate,
+      rolledUpPeriodCount: 0
+    };
+  }
+
+  const acknowledgeSerial = convertDateToSerialDays(acknowledgeDate!);
+  const firstFutureIssueIndex = basePeriodsWithIssueDate.findIndex(
+    period => convertDateToSerialDays(period.issueDate!) > acknowledgeSerial
+  );
+  const mergeEndIndex =
+    firstFutureIssueIndex === -1 ? basePeriodsWithIssueDate.length - 1 : firstFutureIssueIndex;
+
+  if (mergeEndIndex === 0) {
+    return {
+      effectivePeriods: basePeriodsWithIssueDate,
+      basePeriodsWithIssueDate,
+      isBackdateApplied: false,
+      acknowledgeDate,
+      rolledUpPeriodCount: 0
+    };
+  }
+
+  const firstPeriod = basePeriodsWithIssueDate[0];
+  const lastMergedPeriod = basePeriodsWithIssueDate[mergeEndIndex];
+  const mergedDays = calculateDays360Between(firstPeriod.startDate, lastMergedPeriod.endDate);
+  const mergedPeriod: InvoicePeriod = {
+    startDate: firstPeriod.startDate,
+    endDate: lastMergedPeriod.endDate,
+    days: mergedDays,
+    proRataFactor: calculateProRataFactor(mergedDays, prorataBasis),
+    isLastPeriod: lastMergedPeriod.isLastPeriod,
+    issueDate: lastMergedPeriod.issueDate,
+    mergedPeriodCount: mergeEndIndex + 1
+  };
+
+  return {
+    effectivePeriods: [mergedPeriod, ...basePeriodsWithIssueDate.slice(mergeEndIndex + 1)],
+    basePeriodsWithIssueDate,
+    isBackdateApplied: true,
+    acknowledgeDate,
+    rolledUpPeriodCount: mergeEndIndex + 1
+  };
+}
+
+export function buildBackdateStepLogs(
+  effectivePeriods: InvoicePeriod[],
+  invoiceColumns: InvoiceFinancialSummary[],
+  contractStartDate: DateObject,
+  contractEndDate: DateObject
+): BackdateStepLog[] {
+  if (effectivePeriods.length === 0) return [];
+
+  const calculateCalendarDays = (start: DateObject, end: DateObject) =>
+    Math.max(0, convertDateToSerialDays(end) - convertDateToSerialDays(start) + 1);
+
+  const steps: BackdateStepLog[] = [
+    {
+      event: 'Acknowledge',
+      lastBillingDate: contractEndDate,
+      lastInvoiceDate: undefined,
+      nextInvoiceDate: effectivePeriods[0]?.issueDate,
+      remainingInvoices: effectivePeriods.length,
+      remainingDays: calculateCalendarDays(contractStartDate, contractEndDate)
+    }
+  ];
+
+  effectivePeriods.forEach((period, index) => {
+    const nextPeriod = effectivePeriods[index + 1];
+    steps.push({
+      event: `Submit #${index + 1}`,
+      lastBillingDate: contractEndDate,
+      lastInvoiceDate: period.issueDate,
+      nextInvoiceDate: nextPeriod?.issueDate,
+      remainingInvoices: effectivePeriods.length - (index + 1),
+      remainingDays: nextPeriod ? calculateCalendarDays(nextPeriod.startDate, contractEndDate) : 0,
+      invoiceLabel: invoiceColumns[index]?.label,
+      invoiceGrandTotal: invoiceColumns[index]?.grandTotal
+    });
+  });
+
+  return steps;
 }
 
 export function resolveProductEffectiveEndDate(
@@ -704,13 +840,17 @@ export function calculateRecurringPeriodRow(
     let remainderNetPricePerUnit = netPricePerUnit;
     let remainderTotalBasicDiscount = remainingTotalBasicDiscount;
 
-    if (shouldProrateUnitPrice && item.quantity > 0) {
-      const rawNetPricePerUnit = remainingTotalAfterBasic / item.quantity;
+    const unitDivisor = shouldProrateUnitPrice
+      ? item.quantity
+      : item.quantity * periodProRataFactor;
+
+    if (unitDivisor > 0) {
+      const rawNetPricePerUnit = remainingTotalAfterBasic / unitDivisor;
       remainderNetPricePerUnit = roundByUnitType(rawNetPricePerUnit, item.unit);
 
       if (item.basicDiscountType === 'Percentage' && item.basicDiscountValue < 100) {
         remainderUnitPrice = roundByUnitType(
-          rawNetPricePerUnit / (1 - item.basicDiscountValue / 100),
+          remainderNetPricePerUnit / (1 - item.basicDiscountValue / 100),
           item.unit
         );
         remainderBasicDiscountPerUnit = roundByUnitType(
@@ -718,16 +858,16 @@ export function calculateRecurringPeriodRow(
           item.unit
         );
       } else {
-        const rawBasicDiscountPerUnit = remainingTotalBasicDiscount / item.quantity;
+        const rawBasicDiscountPerUnit = remainingTotalBasicDiscount / unitDivisor;
         remainderBasicDiscountPerUnit = roundByUnitType(rawBasicDiscountPerUnit, item.unit);
         remainderUnitPrice = roundByUnitType(
-          rawNetPricePerUnit + rawBasicDiscountPerUnit,
+          remainderNetPricePerUnit + remainderBasicDiscountPerUnit,
           item.unit
         );
       }
 
       remainderTotalBasicDiscount = roundByUnitType(
-        remainderBasicDiscountPerUnit * item.quantity,
+        remainderBasicDiscountPerUnit * unitDivisor,
         item.unit
       );
     }
@@ -1329,12 +1469,27 @@ export function calculateInvoiceSchedule(state: InvoiceCalculatorState): Calcula
     warnings
   } = validateDatesAndCalculateDuration(state);
 
-  const { billingPeriods, periodWarning } = generateBillingPeriods(
+  const { billingPeriods: baseBillingPeriods, periodWarning } = generateBillingPeriods(
     startDate,
     endDate,
     monthsPerInvoice,
     cycleDay,
     isInvalidDateRange,
+    prorataBasis
+  );
+
+  const {
+    effectivePeriods: billingPeriods,
+    basePeriodsWithIssueDate,
+    isBackdateApplied,
+    acknowledgeDate,
+    rolledUpPeriodCount
+  } = applyBackdateRollupToPeriods(
+    baseBillingPeriods,
+    startDate,
+    cycleDay,
+    state.isBackdate,
+    state.acknowledgeDate,
     prorataBasis
   );
 
@@ -1378,6 +1533,23 @@ export function calculateInvoiceSchedule(state: InvoiceCalculatorState): Calcula
     activeCalculatedItems.reduce((sum, item) => sum + item.totalBasicDiscount, 0)
   );
 
+  const backdateSteps = buildBackdateStepLogs(
+    billingPeriods,
+    invoiceColumns,
+    startDate,
+    endDate
+  );
+
+  const backdateTrace: BackdateTraceResult = {
+    isBackdateEnabled: state.isBackdate,
+    isBackdateApplied,
+    acknowledgeDate,
+    lastBillingDate: endDate,
+    basePeriods: basePeriodsWithIssueDate,
+    rolledUpPeriodCount,
+    steps: backdateSteps
+  };
+
   return {
     warnings,
     recurringDurationMonths,
@@ -1387,6 +1559,7 @@ export function calculateInvoiceSchedule(state: InvoiceCalculatorState): Calcula
     activeCalculatedItems,
     salesOrderSummary,
     invoiceColumns,
-    totalBasicDiscount
+    totalBasicDiscount,
+    backdateTrace
   };
 }

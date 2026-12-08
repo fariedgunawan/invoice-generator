@@ -35,6 +35,8 @@ export interface InvoiceCalculatorState {
   exchangeRate: string;
   terminateAllDate: string;
   calculationMethod: CalculationMethod;
+  isBackdate: boolean;
+  acknowledgeDate: string;
   items: ProductItem[];
 }
 
@@ -50,6 +52,8 @@ export interface InvoicePeriod {
   days: number;
   proRataFactor: number;
   isLastPeriod: boolean;
+  issueDate?: DateObject;
+  mergedPeriodCount?: number;
 }
 
 export interface CalculatedProductPeriodRow {
@@ -120,6 +124,27 @@ export interface InvoiceFinancialSummary {
   [key: string]: number | string | InvoicePeriod | undefined;
 }
 
+export interface BackdateStepLog {
+  event: string;
+  lastBillingDate: DateObject;
+  lastInvoiceDate?: DateObject;
+  nextInvoiceDate?: DateObject;
+  remainingInvoices: number;
+  remainingDays: number;
+  invoiceLabel?: string;
+  invoiceGrandTotal?: number;
+}
+
+export interface BackdateTraceResult {
+  isBackdateEnabled: boolean;
+  isBackdateApplied: boolean;
+  acknowledgeDate?: DateObject;
+  lastBillingDate: DateObject;
+  basePeriods: InvoicePeriod[];
+  rolledUpPeriodCount: number;
+  steps: BackdateStepLog[];
+}
+
 export interface CalculationResult {
   warnings: string[];
   recurringDurationMonths: number;
@@ -130,6 +155,7 @@ export interface CalculationResult {
   salesOrderSummary: InvoiceFinancialSummary;
   invoiceColumns: InvoiceFinancialSummary[];
   totalBasicDiscount: number;
+  backdateTrace?: BackdateTraceResult;
 }
 
 export interface TableDisplayRow {
