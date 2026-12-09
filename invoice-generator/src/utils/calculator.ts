@@ -80,8 +80,10 @@ export function formatDateToDisplay(date: DateObject): string {
   return `${paddedDay}-${monthName}-${date.year}`;
 }
 
-export function adjustDayFor360Convention(day: number): number {
-  return [28, 29, 31].includes(day) ? 30 : day;
+export function adjustDayFor360Convention(date: DateObject): number {
+  if (date.day === 31) return 30;
+  if (date.month === 2 && date.day === getDaysInMonth(date.year, 2)) return 30;
+  return date.day;
 }
 
 export function parseDateString(dateString: string): DateObject {
@@ -135,8 +137,8 @@ export function calculateDays360Between(startDate: DateObject, endDate: DateObje
   return (
     (endDate.year - startDate.year) * 360 +
     (endDate.month - startDate.month) * 30 +
-    adjustDayFor360Convention(endDate.day) -
-    adjustDayFor360Convention(startDate.day) +
+    adjustDayFor360Convention(endDate) -
+    adjustDayFor360Convention(startDate) +
     1
   );
 }
