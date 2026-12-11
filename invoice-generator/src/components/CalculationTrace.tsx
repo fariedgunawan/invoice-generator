@@ -44,6 +44,7 @@ type SummaryMetricKey =
   | 'preTaxTotal'
   | 'taxAmount'
   | 'deductedTaxAmount'
+  | 'serviceCreditTotal'
   | 'grandTotal';
 
 const TRACE_TABS: { id: TraceTabId; label: string }[] = [
@@ -165,6 +166,7 @@ export function CalculationTrace({
 
   const proRataFactor = selectedPeriodRow?.proRataFactor ?? selectedColumn?.period?.proRataFactor ?? 1;
   const hasDeductedTax = Number(state.deductedTaxRatePercent) > 0;
+  const hasServiceCredit = invoiceColumns.some(column => column.serviceCreditTotal > 0);
   const grandTotalDifference = calculateDifferenceFromSalesOrder(
     invoiceColumns,
     calculation.salesOrderSummary,
@@ -970,6 +972,11 @@ export function CalculationTrace({
                                     ? 'Prorata'
                                     : 'Periode Penuh'}
                             </span>
+                            {column.serviceCreditTotal > 0 && (
+                              <span className="px-2 py-0.5 rounded text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-mono">
+                                Service Credit: -{formatDisplayNumber(column.serviceCreditTotal)}
+                              </span>
+                            )}
                           </div>
                           {period && (
                             <p className="text-xs font-mono text-slate-500 dark:text-slate-400">
@@ -1073,6 +1080,7 @@ export function CalculationTrace({
                               <th className={`${tableHeaderClass} text-right`}>Net Price / Unit</th>
                               <th className={`${tableHeaderClass} text-right`}>Total After Basic</th>
                               <th className={`${tableHeaderClass} text-right`}>Add Disc</th>
+                              <th className={`${tableHeaderClass} text-right`}>Service Credit</th>
                               <th className={`${tableHeaderClass} text-right`}>Item Total</th>
                               <th className={tableHeaderClass}>Metode</th>
                             </tr>
@@ -1080,7 +1088,9 @@ export function CalculationTrace({
                           <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-800 dark:text-slate-200">
                             {activeItems.map((item, itemIdx) => {
                               const row = item.periodRows[index];
-                              const isRowActive = Boolean(row && row.grandTotal > 0);
+                              const isRowActive = Boolean(
+                                row && (row.grandTotal > 0 || row.serviceCreditAmount > 0)
+                              );
                               const methodLabel = !isRowActive
                                 ? 'Stop (Rp 0)'
                                 : row.isFullContractRemainderAbsorbed
@@ -1137,6 +1147,9 @@ export function CalculationTrace({
                                   <td className={`${tableCellClass} text-right font-mono`}>
                                     {formatDisplayNumber(row?.additionalDiscountAmount || 0)}
                                   </td>
+                                  <td className={`${tableCellClass} text-right font-mono`}>
+                                    {formatDisplayNumber(row?.serviceCreditAmount || 0)}
+                                  </td>
                                   <td className={`${tableCellClass} text-right font-mono font-semibold text-slate-900 dark:text-slate-100`}>
                                     {formatDisplayNumber(row?.grandTotal || 0)}
                                   </td>
@@ -1176,12 +1189,15 @@ export function CalculationTrace({
                                 {formatDisplayNumber(totalAdditionalDiscInInvoice)}
                               </td>
                               <td className={`${tableCellClass} text-right`}>
+                                {formatDisplayNumber(column.serviceCreditTotal)}
+                              </td>
+                              <td className={`${tableCellClass} text-right`}>
                                 {formatDisplayNumber(column.preTaxTotal)}
                               </td>
                               <td className={tableCellClass} />
                             </tr>
                             <tr>
-                              <td colSpan={11} className={`${tableCellClass} font-sans text-slate-600 dark:text-slate-400`}>
+                              <td colSpan={12} className={`${tableCellClass} font-sans text-slate-600 dark:text-slate-400`}>
                                 Taxes and charges ({state.taxRatePercent}%)
                               </td>
                               <td className={`${tableCellClass} text-right`}>
@@ -1191,7 +1207,7 @@ export function CalculationTrace({
                             </tr>
                             {hasDeductedTax && (
                               <tr>
-                                <td colSpan={11} className={`${tableCellClass} font-sans text-slate-600 dark:text-slate-400`}>
+                                <td colSpan={12} className={`${tableCellClass} font-sans text-slate-600 dark:text-slate-400`}>
                                   Deducted taxes ({state.deductedTaxRatePercent}%)
                                 </td>
                                 <td className={`${tableCellClass} text-right`}>
@@ -1201,7 +1217,7 @@ export function CalculationTrace({
                               </tr>
                             )}
                             <tr className="bg-indigo-50/70 dark:bg-indigo-950/30 font-bold">
-                              <td colSpan={11} className={`${tableCellClass} font-sans text-indigo-900 dark:text-indigo-200`}>
+                              <td colSpan={12} className={`${tableCellClass} font-sans text-indigo-900 dark:text-indigo-200`}>
                                 Invoice Grand Total ({column.label})
                               </td>
                               <td className={`${tableCellClass} text-right text-indigo-900 dark:text-indigo-200`}>
@@ -1536,23 +1552,46 @@ export function CalculationTrace({
                     stepNumber={7}
                     title={`Item grand total di ${selectedColumn.label}`}
                     description={
-                      isRemainderAbsorbed
-                        ? 'Menyerap sisa Grand total SO setelah dikurangi akumulasi invoice sebelumnya (selisih = 0).'
-                        : `Nilai bersih produk ini yang masuk ke pre-tax ${selectedColumn.label}.`
+                      selectedPeriodRow.serviceCreditAmount > 0
+                        ? `Nilai bersih produk di ${selectedColumn.label} setelah dikurangi Service credit (${formatDisplayNumber(selectedPeriodRow.serviceCreditAmount)}), minimal 0.`
+                        : isRemainderAbsorbed
+                          ? 'Menyerap sisa Grand total SO setelah dikurangi akumulasi invoice sebelumnya (selisih = 0).'
+                          : `Nilai bersih produk ini yang masuk ke pre-tax ${selectedColumn.label}.`
                     }
                     formulaRule={
-                      isRemainderAbsorbed
-                        ? 'SO grand total − Akumulasi invoice sebelumnya'
-                        : 'Total after basic − Additional discount'
+                      selectedPeriodRow.serviceCreditAmount > 0
+                        ? isRemainderAbsorbed
+                          ? 'Max(0, (SO grand total − Akumulasi) − Service credit)'
+                          : 'Max(0, Total after basic − Additional discount − Service credit)'
+                        : isRemainderAbsorbed
+                          ? 'SO grand total − Akumulasi invoice sebelumnya'
+                          : 'Total after basic − Additional discount'
                     }
                     calculationLines={[
-                      isRemainderAbsorbed
-                        ? `${formatDisplayNumber(selectedItem.grandTotal)} − ${formatDisplayNumber(previousGrandTotalSum)} = ${formatDisplayNumber(selectedPeriodRow.grandTotal)}`
-                        : `${formatDisplayNumber(selectedPeriodRow.totalAfterBasicDiscount)} − ${formatDisplayNumber(selectedPeriodRow.additionalDiscountAmount)} = ${formatDisplayNumber(selectedPeriodRow.grandTotal)}`
+                      selectedPeriodRow.serviceCreditAmount > 0
+                        ? isRemainderAbsorbed
+                          ? `Max(0, (${formatDisplayNumber(selectedItem.grandTotal)} − ${formatDisplayNumber(previousGrandTotalSum)}) − ${formatDisplayNumber(selectedPeriodRow.serviceCreditAmount)}) = ${formatDisplayNumber(selectedPeriodRow.grandTotal)}`
+                          : `Max(0, ${formatDisplayNumber(selectedPeriodRow.totalAfterBasicDiscount)} − ${formatDisplayNumber(selectedPeriodRow.additionalDiscountAmount)} − ${formatDisplayNumber(selectedPeriodRow.serviceCreditAmount)}) = ${formatDisplayNumber(selectedPeriodRow.grandTotal)}`
+                        : isRemainderAbsorbed
+                          ? `${formatDisplayNumber(selectedItem.grandTotal)} − ${formatDisplayNumber(previousGrandTotalSum)} = ${formatDisplayNumber(selectedPeriodRow.grandTotal)}`
+                          : `${formatDisplayNumber(selectedPeriodRow.totalAfterBasicDiscount)} − ${formatDisplayNumber(selectedPeriodRow.additionalDiscountAmount)} = ${formatDisplayNumber(selectedPeriodRow.grandTotal)}`
                     ]}
                     resultValue={formatDisplayNumber(selectedPeriodRow.grandTotal)}
                     isHighlighted
                   />
+                  {selectedPeriodRow.serviceCreditAmount > 0 && (
+                    <StepCard
+                      stepNumber={8}
+                      title={`Service credit pada ${selectedColumn.label}`}
+                      description="Langsung mengurangi Item grand total (dan Pre-tax / Pajak) di invoice ini, dibatasi minimal 0, tanpa mengubah Nilai SO maupun hitung mundur invoice akhir."
+                      formulaRule="Max(0, Item grand total sebelum kredit − Service credit)"
+                      calculationLines={[
+                        `Service credit item ini: -${formatDisplayNumber(selectedPeriodRow.serviceCreditAmount)}`,
+                        `Item grand total setelah kredit: ${formatDisplayNumber(selectedPeriodRow.grandTotal)} → Pre-tax ${selectedColumn.label}: ${formatDisplayNumber(selectedColumn.preTaxTotal)}`
+                      ]}
+                      resultValue={`-${formatDisplayNumber(selectedPeriodRow.serviceCreditAmount)}`}
+                    />
+                  )}
                 </>
               );
             })()}
@@ -1839,6 +1878,9 @@ export function CalculationTrace({
                         ['taxAmount', `Taxes and charges (${state.taxRatePercent}%)`],
                         ...(hasDeductedTax
                           ? [['deductedTaxAmount', `Deducted taxes (${state.deductedTaxRatePercent}%)`]]
+                          : []),
+                        ...(hasServiceCredit
+                          ? [['serviceCreditTotal', 'Service credit']]
                           : []),
                         ['grandTotal', 'Invoice grand total']
                       ] as [SummaryMetricKey, string][]

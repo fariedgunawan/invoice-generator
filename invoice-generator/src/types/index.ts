@@ -21,6 +21,8 @@ export interface ProductItem {
   dailyRateEndDate: string;
   additionalDiscountType: DiscountType;
   additionalDiscountValue: string;
+  serviceCreditInvoiceIndex?: string;
+  serviceCreditAmount?: string;
   salesOrderExpectedTotal: string;
 }
 
@@ -64,6 +66,7 @@ export interface CalculatedProductPeriodRow {
   totalAfterBasicDiscount: number;
   additionalDiscountAmount: number;
   grandTotal: number;
+  serviceCreditAmount: number;
   activeDays: number;
   proRataFactor: number;
   isUnitPriceProrated?: boolean;
@@ -95,6 +98,8 @@ export interface CalculatedProductItem {
   additionalDiscountValue: number;
   additionalDiscountAmount: number;
   grandTotal: number;
+  serviceCreditInvoiceIndex: string;
+  serviceCreditAmount: number;
   basicDiscountRatio: number;
   salesOrderExpectedTotal: string;
   dailyRateStartDate: string;
@@ -114,6 +119,7 @@ export interface InvoiceFinancialSummary {
   preTaxTotal: number;
   taxAmount: number;
   deductedTaxAmount: number;
+  serviceCreditTotal: number;
   grandTotal: number;
   preTaxRaw: number;
   taxRaw: number;

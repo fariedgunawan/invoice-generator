@@ -621,6 +621,8 @@ export function calculateSingleProductMetrics(
     additionalDiscountValue,
     additionalDiscountAmount: 0,
     grandTotal: 0,
+    serviceCreditInvoiceIndex: rawItem.serviceCreditInvoiceIndex || '',
+    serviceCreditAmount: 0,
     basicDiscountRatio: 0,
     salesOrderExpectedTotal: rawItem.salesOrderExpectedTotal,
     dailyRateStartDate: rawItem.dailyRateStartDate,
@@ -653,6 +655,7 @@ export function calculateSingleProductMetrics(
     additionalDiscountValue
   );
   const grandTotal = calculateItemGrandTotal(totalAfterBasicDiscount, additionalDiscountAmount);
+  const serviceCreditAmount = roundToInteger(Math.max(0, Number(rawItem.serviceCreditAmount) || 0));
   const basicDiscountRatio = calculateBasicDiscountRatio(price, basicDiscountType, basicDiscountValue);
 
   return {
@@ -666,6 +669,8 @@ export function calculateSingleProductMetrics(
     totalAfterBasicDiscount,
     additionalDiscountAmount,
     grandTotal,
+    serviceCreditInvoiceIndex: rawItem.serviceCreditInvoiceIndex || '',
+    serviceCreditAmount,
     basicDiscountRatio
   };
 }
@@ -698,6 +703,7 @@ export function createEmptyPeriodRow(): CalculatedProductPeriodRow {
     totalAfterBasicDiscount: 0,
     additionalDiscountAmount: 0,
     grandTotal: 0,
+    serviceCreditAmount: 0,
     activeDays: 0,
     proRataFactor: 0,
     isLastActivePeriod: false
@@ -725,6 +731,7 @@ export function calculateOneTimeOrDailyRatePeriodRow(
       totalAfterBasicDiscount: item.totalAfterBasicDiscount,
       additionalDiscountAmount: item.additionalDiscountAmount,
       grandTotal: item.grandTotal,
+      serviceCreditAmount: 0,
       activeDays: period.days,
       proRataFactor: 1,
       activeStartDate: period.startDate,
@@ -747,6 +754,7 @@ export function calculateOneTimeOrDailyRatePeriodRow(
       totalAfterBasicDiscount: item.totalAfterBasicDiscount,
       additionalDiscountAmount: item.additionalDiscountAmount,
       grandTotal: item.grandTotal,
+      serviceCreditAmount: 0,
       activeDays: activeDrDays,
       proRataFactor: 1,
       activeStartDate: period.startDate,
@@ -789,6 +797,7 @@ export function calculateOneTimeOrDailyRatePeriodRow(
     totalAfterBasicDiscount,
     additionalDiscountAmount,
     grandTotal,
+    serviceCreditAmount: 0,
     activeDays: activeDrDays,
     proRataFactor: roundToNineDecimals(activeDrDays / (item.duration || 1)),
     activeStartDate: parseDateString(item.dailyRateStartDate),
@@ -882,6 +891,7 @@ export function calculateRecurringPeriodRow(
       totalAfterBasicDiscount: remainingTotalAfterBasic,
       additionalDiscountAmount: item.additionalDiscountAmount - cumulativeAdditionalDiscount,
       grandTotal: item.grandTotal - cumulativeGrandTotal,
+      serviceCreditAmount: 0,
       activeDays,
       proRataFactor: periodProRataFactor,
       isUnitPriceProrated: shouldProrateUnitPrice,
@@ -919,6 +929,7 @@ export function calculateRecurringPeriodRow(
     totalAfterBasicDiscount,
     additionalDiscountAmount,
     grandTotal,
+    serviceCreditAmount: 0,
     activeDays,
     proRataFactor: periodProRataFactor,
     isUnitPriceProrated: shouldProrateUnitPrice,
@@ -1019,6 +1030,18 @@ export function allocateProductToBillingPeriods(
       item.periodRows.push(createEmptyPeriodRow());
     }
   });
+
+  const targetServiceCreditIndex = (Number(item.serviceCreditInvoiceIndex) || 0) - 1;
+  if (
+    targetServiceCreditIndex >= 0 &&
+    targetServiceCreditIndex < item.periodRows.length &&
+    item.serviceCreditAmount > 0 &&
+    item.periodRows[targetServiceCreditIndex].grandTotal > 0
+  ) {
+    const targetRow = item.periodRows[targetServiceCreditIndex];
+    targetRow.serviceCreditAmount = item.serviceCreditAmount;
+    targetRow.grandTotal = Math.max(0, roundToInteger(targetRow.grandTotal - item.serviceCreditAmount));
+  }
 }
 
 export function sumProductTotalsByType(
@@ -1061,18 +1084,20 @@ export function buildFinancialSummaryObject(
   taxRateDecimal: number,
   deductedTaxRateDecimal: number,
   hasGigabyteProduct: boolean,
+  serviceCreditTotal = 0,
   label?: string,
   period?: InvoicePeriod
 ): InvoiceFinancialSummary {
   const preTaxTotal = roundSummaryAmount(oneTimeTotal + recurringTotal + dailyRateTotal, hasGigabyteProduct);
   const taxAmount = roundToInteger(preTaxTotal * taxRateDecimal);
   const deductedTaxAmount = roundToInteger(preTaxTotal * deductedTaxRateDecimal);
-  const grandTotal = roundToInteger(preTaxTotal + taxAmount - deductedTaxAmount);
+  const roundedServiceCredit = roundToInteger(Math.max(0, serviceCreditTotal));
+  const grandTotal = Math.max(0, roundToInteger(preTaxTotal + taxAmount - deductedTaxAmount));
 
   const preTaxRaw = oneTimeTotal + recurringTotal + dailyRateTotal;
   const taxRaw = preTaxTotal * taxRateDecimal;
   const deductedTaxRaw = preTaxTotal * deductedTaxRateDecimal;
-  const grandTotalRaw = preTaxRaw + taxRaw - deductedTaxRaw;
+  const grandTotalRaw = Math.max(0, preTaxRaw + taxRaw - deductedTaxRaw);
 
   return {
     oneTimeTotal,
@@ -1083,6 +1108,7 @@ export function buildFinancialSummaryObject(
     preTaxTotal,
     taxAmount,
     deductedTaxAmount,
+    serviceCreditTotal: roundedServiceCredit,
     grandTotal,
     preTaxRaw,
     taxRaw,
@@ -1111,7 +1137,8 @@ export function calculateInvoiceFinancialSummaries(
     sumAllProductsAmount(activeItems, hasGigabyteProduct, item => item.additionalDiscountAmount),
     taxRateDecimal,
     deductedTaxRateDecimal,
-    hasGigabyteProduct
+    hasGigabyteProduct,
+    0
   );
 
   const invoiceColumns: InvoiceFinancialSummary[] = billingPeriods.map((period, periodIndex) =>
@@ -1132,6 +1159,12 @@ export function calculateInvoiceFinancialSummaries(
       taxRateDecimal,
       deductedTaxRateDecimal,
       hasGigabyteProduct,
+      roundToInteger(
+        activeItems.reduce(
+          (sum, item) => sum + (Number(item.periodRows[periodIndex].serviceCreditAmount) || 0),
+          0
+        )
+      ),
       `INV ${periodIndex + 1}`,
       period
     )
@@ -1316,6 +1349,18 @@ export function buildInvoiceSummaryTableRows(
       '',
       'deductedTaxRaw'
     ),
+    ...(calculation.invoiceColumns.some(column => column.serviceCreditTotal > 0)
+      ? [
+          createFinancialSummaryRow(
+            calculation,
+            'Service credit',
+            'serviceCreditTotal',
+            targetCurrencySuffix,
+            exchangeRateMultiplier,
+            'text-gray-500 dark:text-slate-400 text-xs italic'
+          )
+        ]
+      : []),
     createFinancialSummaryRow(
       calculation,
       'Invoice grand total',
@@ -1335,6 +1380,7 @@ export type ProductPeriodDisplayKey =
   | 'netPricePerUnit'
   | 'totalAfterBasicDiscount'
   | 'additionalDiscountAmount'
+  | 'serviceCreditAmount'
   | 'grandTotal';
 
 export function buildProductBreakdownTableRows(
@@ -1343,6 +1389,7 @@ export function buildProductBreakdownTableRows(
   targetCurrencySuffix: string,
   exchangeRateMultiplier: number
 ): TableDisplayRow[] {
+  const hasItemServiceCredit = item.periodRows.some(row => row.serviceCreditAmount > 0);
   const metricDefinitions: [
     string,
     ProductPeriodDisplayKey,
@@ -1354,6 +1401,13 @@ export function buildProductBreakdownTableRows(
     ['Net price per unit', 'netPricePerUnit', 'netPricePerUnit'],
     ['Total after basic', 'totalAfterBasicDiscount', 'totalAfterBasicDiscount'],
     ['Additional discount', 'additionalDiscountAmount', 'additionalDiscountAmount'],
+    ...(hasItemServiceCredit
+      ? ([['Service credit', 'serviceCreditAmount', 'serviceCreditAmount']] as [
+          string,
+          ProductPeriodDisplayKey,
+          keyof CalculatedProductItem
+        ][])
+      : []),
     ['Item grand total', 'grandTotal', 'grandTotal']
   ];
 
@@ -1361,6 +1415,7 @@ export function buildProductBreakdownTableRows(
     'totalBasicDiscount',
     'totalAfterBasicDiscount',
     'additionalDiscountAmount',
+    'serviceCreditAmount',
     'grandTotal'
   ];
 
@@ -1455,6 +1510,8 @@ export function createNewEmptyProductItem(): ProductItem {
     dailyRateEndDate: '',
     additionalDiscountType: 'Amount',
     additionalDiscountValue: '',
+    serviceCreditInvoiceIndex: '',
+    serviceCreditAmount: '',
     salesOrderExpectedTotal: ''
   };
 }

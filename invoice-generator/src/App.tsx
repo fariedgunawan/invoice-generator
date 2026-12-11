@@ -684,6 +684,9 @@ export default function App() {
                   <th className="px-4 py-3.5 font-medium w-[210px]">
                     Addt'l Discount
                   </th>
+                  <th className="px-4 py-3.5 font-medium w-[215px]">
+                    Service Credit
+                  </th>
                   <th className="px-4 py-3.5 font-medium text-right w-[150px]">
                     Calc. Total (SO)
                   </th>
@@ -954,6 +957,56 @@ export default function App() {
                             )}
                           </div>
                         )}
+                      </td>
+                      <td className="px-3 py-3 align-top">
+                        <div className="flex items-center gap-1.5 w-[200px]">
+                          <select
+                            className={`${baseFieldClass} !px-2 w-[82px] shrink-0 cursor-pointer`}
+                            value={item.serviceCreditInvoiceIndex || ""}
+                            onChange={(event) =>
+                              updateProductItemField(
+                                itemIndex,
+                                "serviceCreditInvoiceIndex",
+                                event.target.value,
+                              )
+                            }
+                          >
+                            <option value="">None</option>
+                            {calculation.invoiceColumns.map((column, colIdx) => (
+                              <option key={column.label} value={String(colIdx + 1)}>
+                                {column.label}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            disabled={!item.serviceCreditInvoiceIndex}
+                            className={`${baseFieldClass} w-[112px] shrink-0 ${
+                              !item.serviceCreditInvoiceIndex
+                                ? "opacity-50 cursor-not-allowed bg-gray-100 dark:bg-slate-800/70"
+                                : ""
+                            }`}
+                            value={item.serviceCreditAmount || ""}
+                            onChange={(event) =>
+                              updateProductItemField(
+                                itemIndex,
+                                "serviceCreditAmount",
+                                event.target.value,
+                              )
+                            }
+                            placeholder="Amt"
+                          />
+                        </div>
+                        {item.serviceCreditInvoiceIndex &&
+                          Number(item.serviceCreditAmount) > 0 && (
+                            <div className="text-[11px] text-indigo-600 dark:text-indigo-400 mt-1 font-mono">
+                              INV {item.serviceCreditInvoiceIndex}: -
+                              {formatDisplayNumber(
+                                calculatedItem?.serviceCreditAmount || 0,
+                              )}
+                            </div>
+                          )}
                       </td>
                       <td className="px-4 py-3 align-top text-right font-mono font-medium text-gray-800 dark:text-slate-200">
                         {isDeleted ? (
