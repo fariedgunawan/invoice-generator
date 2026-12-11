@@ -21,8 +21,7 @@ export interface ProductItem {
   dailyRateEndDate: string;
   additionalDiscountType: DiscountType;
   additionalDiscountValue: string;
-  serviceCreditInvoiceIndex?: string;
-  serviceCreditAmount?: string;
+  serviceCreditByInvoice?: Record<string, string>;
   salesOrderExpectedTotal: string;
 }
 
@@ -98,8 +97,8 @@ export interface CalculatedProductItem {
   additionalDiscountValue: number;
   additionalDiscountAmount: number;
   grandTotal: number;
-  serviceCreditInvoiceIndex: string;
-  serviceCreditAmount: number;
+  serviceCreditByInvoice: Record<string, number>;
+  serviceCreditSalesOrderAmount: number;
   basicDiscountRatio: number;
   salesOrderExpectedTotal: string;
   dailyRateStartDate: string;

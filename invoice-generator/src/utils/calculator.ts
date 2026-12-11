@@ -621,8 +621,8 @@ export function calculateSingleProductMetrics(
     additionalDiscountValue,
     additionalDiscountAmount: 0,
     grandTotal: 0,
-    serviceCreditInvoiceIndex: rawItem.serviceCreditInvoiceIndex || '',
-    serviceCreditAmount: 0,
+    serviceCreditByInvoice: {},
+    serviceCreditSalesOrderAmount: 0,
     basicDiscountRatio: 0,
     salesOrderExpectedTotal: rawItem.salesOrderExpectedTotal,
     dailyRateStartDate: rawItem.dailyRateStartDate,
@@ -655,7 +655,13 @@ export function calculateSingleProductMetrics(
     additionalDiscountValue
   );
   const grandTotal = calculateItemGrandTotal(totalAfterBasicDiscount, additionalDiscountAmount);
-  const serviceCreditAmount = roundToInteger(Math.max(0, Number(rawItem.serviceCreditAmount) || 0));
+  const serviceCreditByInvoice: Record<string, number> = {};
+  Object.entries(rawItem.serviceCreditByInvoice || {}).forEach(([invoiceNumber, rawValue]) => {
+    const parsedAmount = roundToInteger(Math.max(0, Number(rawValue) || 0));
+    if (parsedAmount > 0) {
+      serviceCreditByInvoice[invoiceNumber] = parsedAmount;
+    }
+  });
   const basicDiscountRatio = calculateBasicDiscountRatio(price, basicDiscountType, basicDiscountValue);
 
   return {
@@ -669,8 +675,8 @@ export function calculateSingleProductMetrics(
     totalAfterBasicDiscount,
     additionalDiscountAmount,
     grandTotal,
-    serviceCreditInvoiceIndex: rawItem.serviceCreditInvoiceIndex || '',
-    serviceCreditAmount,
+    serviceCreditByInvoice,
+    serviceCreditSalesOrderAmount: 0,
     basicDiscountRatio
   };
 }
@@ -1031,17 +1037,13 @@ export function allocateProductToBillingPeriods(
     }
   });
 
-  const targetServiceCreditIndex = (Number(item.serviceCreditInvoiceIndex) || 0) - 1;
-  if (
-    targetServiceCreditIndex >= 0 &&
-    targetServiceCreditIndex < item.periodRows.length &&
-    item.serviceCreditAmount > 0 &&
-    item.periodRows[targetServiceCreditIndex].grandTotal > 0
-  ) {
-    const targetRow = item.periodRows[targetServiceCreditIndex];
-    targetRow.serviceCreditAmount = item.serviceCreditAmount;
-    targetRow.grandTotal = Math.max(0, roundToInteger(targetRow.grandTotal - item.serviceCreditAmount));
-  }
+  item.periodRows.forEach((row, periodIndex) => {
+    const creditForPeriod = item.serviceCreditByInvoice[String(periodIndex + 1)] || 0;
+    if (creditForPeriod > 0 && row.grandTotal > 0) {
+      row.serviceCreditAmount = creditForPeriod;
+      row.grandTotal = Math.max(0, roundToInteger(row.grandTotal - creditForPeriod));
+    }
+  });
 }
 
 export function sumProductTotalsByType(
@@ -1402,7 +1404,7 @@ export function buildProductBreakdownTableRows(
     ['Total after basic', 'totalAfterBasicDiscount', 'totalAfterBasicDiscount'],
     ['Additional discount', 'additionalDiscountAmount', 'additionalDiscountAmount'],
     ...(hasItemServiceCredit
-      ? ([['Service credit', 'serviceCreditAmount', 'serviceCreditAmount']] as [
+      ? ([['Service credit', 'serviceCreditAmount', 'serviceCreditSalesOrderAmount']] as [
           string,
           ProductPeriodDisplayKey,
           keyof CalculatedProductItem
@@ -1510,8 +1512,7 @@ export function createNewEmptyProductItem(): ProductItem {
     dailyRateEndDate: '',
     additionalDiscountType: 'Amount',
     additionalDiscountValue: '',
-    serviceCreditInvoiceIndex: '',
-    serviceCreditAmount: '',
+    serviceCreditByInvoice: {},
     salesOrderExpectedTotal: ''
   };
 }

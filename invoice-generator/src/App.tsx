@@ -175,6 +175,8 @@ export default function App() {
     "generator",
   );
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
+  const [serviceCreditBulkInputs, setServiceCreditBulkInputs] = useState<Record<string, string>>({});
+  const [openServiceCreditItemId, setOpenServiceCreditItemId] = useState<string | null>(null);
   const [state, setState] = useState<InvoiceCalculatorState>({
     startDate: "2026-01-01",
     endDate: "2026-12-31",
@@ -267,6 +269,62 @@ export default function App() {
         (_, itemIndex) => itemIndex !== indexToRemove,
       ),
     }));
+  }
+
+  function updateServiceCreditForInvoice(
+    itemIndex: number,
+    invoiceKey: string,
+    value: string,
+  ) {
+    setState((previous) => {
+      const updatedItems = [...previous.items];
+      const currentItem = updatedItems[itemIndex];
+      const nextMap = { ...(currentItem.serviceCreditByInvoice || {}) };
+      if (value === "") {
+        delete nextMap[invoiceKey];
+      } else {
+        nextMap[invoiceKey] = value;
+      }
+      updatedItems[itemIndex] = {
+        ...currentItem,
+        serviceCreditByInvoice: nextMap,
+      };
+      return { ...previous, items: updatedItems };
+    });
+  }
+
+  function applyServiceCreditToAllInvoices(
+    itemIndex: number,
+    amount: string,
+    totalInvoicesCount: number,
+  ) {
+    setState((previous) => {
+      const updatedItems = [...previous.items];
+      const currentItem = updatedItems[itemIndex];
+      const nextMap: Record<string, string> = {};
+      if (amount.trim() !== "" && Number(amount) > 0) {
+        for (let idx = 1; idx <= totalInvoicesCount; idx++) {
+          nextMap[String(idx)] = amount;
+        }
+      }
+      updatedItems[itemIndex] = {
+        ...currentItem,
+        serviceCreditByInvoice: nextMap,
+      };
+      return { ...previous, items: updatedItems };
+    });
+  }
+
+  function clearServiceCreditForItem(itemIndex: number, itemId: string) {
+    setServiceCreditBulkInputs((previous) => ({ ...previous, [itemId]: "" }));
+    setState((previous) => {
+      const updatedItems = [...previous.items];
+      updatedItems[itemIndex] = {
+        ...updatedItems[itemIndex],
+        serviceCreditByInvoice: {},
+      };
+      return { ...previous, items: updatedItems };
+    });
   }
 
   const calculation = useMemo(() => calculateInvoiceSchedule(state), [state]);
@@ -684,7 +742,7 @@ export default function App() {
                   <th className="px-4 py-3.5 font-medium w-[210px]">
                     Addt'l Discount
                   </th>
-                  <th className="px-4 py-3.5 font-medium w-[215px]">
+                  <th className="px-4 py-3.5 font-medium w-[195px]">
                     Service Credit
                   </th>
                   <th className="px-4 py-3.5 font-medium text-right w-[150px]">
@@ -959,54 +1017,133 @@ export default function App() {
                         )}
                       </td>
                       <td className="px-3 py-3 align-top">
-                        <div className="flex items-center gap-1.5 w-[200px]">
-                          <select
-                            className={`${baseFieldClass} !px-2 w-[82px] shrink-0 cursor-pointer`}
-                            value={item.serviceCreditInvoiceIndex || ""}
-                            onChange={(event) =>
-                              updateProductItemField(
-                                itemIndex,
-                                "serviceCreditInvoiceIndex",
-                                event.target.value,
-                              )
-                            }
-                          >
-                            <option value="">None</option>
-                            {calculation.invoiceColumns.map((column, colIdx) => (
-                              <option key={column.label} value={String(colIdx + 1)}>
-                                {column.label}
-                              </option>
-                            ))}
-                          </select>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            disabled={!item.serviceCreditInvoiceIndex}
-                            className={`${baseFieldClass} w-[112px] shrink-0 ${
-                              !item.serviceCreditInvoiceIndex
-                                ? "opacity-50 cursor-not-allowed bg-gray-100 dark:bg-slate-800/70"
-                                : ""
-                            }`}
-                            value={item.serviceCreditAmount || ""}
-                            onChange={(event) =>
-                              updateProductItemField(
-                                itemIndex,
-                                "serviceCreditAmount",
-                                event.target.value,
-                              )
-                            }
-                            placeholder="Amt"
-                          />
-                        </div>
-                        {item.serviceCreditInvoiceIndex &&
-                          Number(item.serviceCreditAmount) > 0 && (
-                            <div className="text-[11px] text-indigo-600 dark:text-indigo-400 mt-1 font-mono">
-                              INV {item.serviceCreditInvoiceIndex}: -
-                              {formatDisplayNumber(
-                                calculatedItem?.serviceCreditAmount || 0,
+                        {(() => {
+                          const creditMap = item.serviceCreditByInvoice || {};
+                          const totalInvoicesCount = calculation.invoiceColumns.length;
+                          const bulkDraft = serviceCreditBulkInputs[item.id] || "";
+                          const appliedEntries = Object.entries(
+                            calculatedItem?.serviceCreditByInvoice || {},
+                          ).filter(([, amount]) => amount > 0);
+                          const totalItemServiceCredit = appliedEntries.reduce(
+                            (sum, [, amount]) => sum + amount,
+                            0,
+                          );
+                          const isDropdownOpen = openServiceCreditItemId === item.id;
+
+                          return (
+                            <div className="relative w-[180px]">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpenServiceCreditItemId(
+                                    isDropdownOpen ? null : item.id,
+                                  )
+                                }
+                                className={`${baseFieldClass} w-full flex items-center justify-between gap-2 text-left cursor-pointer`}
+                              >
+                                <span className="truncate font-mono text-xs">
+                                  {appliedEntries.length > 0
+                                    ? `${appliedEntries.length} INV (-${formatDisplayNumber(totalItemServiceCredit)})`
+                                    : "None"}
+                                </span>
+                                <FiChevronDown
+                                  size={14}
+                                  className={`shrink-0 text-gray-400 transition-transform ${
+                                    isDropdownOpen ? "rotate-180" : ""
+                                  }`}
+                                />
+                              </button>
+
+                              {isDropdownOpen && (
+                                <div className="absolute right-0 z-30 mt-1.5 w-[270px] rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg p-3 space-y-2.5">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-xs font-medium text-gray-700 dark:text-slate-200">
+                                      Service Credit per Invoice
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setOpenServiceCreditItemId(null)}
+                                      className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                                    >
+                                      Tutup
+                                    </button>
+                                  </div>
+
+                                  <div className="flex items-center gap-1">
+                                    <input
+                                      type="text"
+                                      inputMode="decimal"
+                                      className={`${baseFieldClass} !py-1.5 text-xs w-full`}
+                                      value={bulkDraft}
+                                      onChange={(event) =>
+                                        setServiceCreditBulkInputs((previous) => ({
+                                          ...previous,
+                                          [item.id]: event.target.value,
+                                        }))
+                                      }
+                                      placeholder="Nominal semua INV"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        applyServiceCreditToAllInvoices(
+                                          itemIndex,
+                                          bulkDraft,
+                                          totalInvoicesCount,
+                                        )
+                                      }
+                                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium border border-gray-300 dark:border-slate-700 bg-gray-900 dark:bg-indigo-600 text-white cursor-pointer hover:opacity-90 shrink-0"
+                                    >
+                                      All
+                                    </button>
+                                    {appliedEntries.length > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          clearServiceCreditForItem(itemIndex, item.id)
+                                        }
+                                        className="px-2 py-1.5 rounded-lg text-[11px] font-medium border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-600 dark:text-slate-300 cursor-pointer hover:bg-gray-100 dark:hover:bg-slate-700 shrink-0"
+                                      >
+                                        Clear
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  <div className="grid grid-cols-2 gap-1.5 max-h-[160px] overflow-y-auto pr-0.5">
+                                    {calculation.invoiceColumns.map((column, colIdx) => {
+                                      const invoiceKey = String(colIdx + 1);
+                                      const cellValue = creditMap[invoiceKey] || "";
+                                      return (
+                                        <div
+                                          key={column.label}
+                                          className="flex items-center gap-1 rounded-lg border border-gray-200 dark:border-slate-700/80 bg-gray-50/70 dark:bg-slate-950 px-2 py-1"
+                                        >
+                                          <span className="text-[11px] font-mono text-gray-500 dark:text-slate-400 shrink-0 w-[38px]">
+                                            INV {invoiceKey}
+                                          </span>
+                                          <input
+                                            type="text"
+                                            inputMode="decimal"
+                                            value={cellValue}
+                                            onChange={(event) =>
+                                              updateServiceCreditForInvoice(
+                                                itemIndex,
+                                                invoiceKey,
+                                                event.target.value,
+                                              )
+                                            }
+                                            placeholder="0"
+                                            className="w-full min-w-0 bg-transparent text-xs font-mono text-right text-gray-800 dark:text-slate-200 focus:outline-none"
+                                          />
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
                               )}
                             </div>
-                          )}
+                          );
+                        })()}
                       </td>
                       <td className="px-4 py-3 align-top text-right font-mono font-medium text-gray-800 dark:text-slate-200">
                         {isDeleted ? (
